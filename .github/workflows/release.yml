@@ -1,0 +1,36 @@
+name: release
+# Publica en npm cuando se empuja una etiqueta v*. Sin NPM_TOKEN el workflow termina en verde y solo
+# avisa: el repo sigue funcionando como plugin local.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions: { contents: read, id-token: write }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Check npm credentials
+        id: npm
+        env: { TOKEN: "${{ secrets.NPM_TOKEN }}" }
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "Falta el secreto NPM_TOKEN: solo se comprueba." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish
+        if: steps.npm.outputs.ready == 'true'
+        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
+        run: |
+          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
+          npm publish --provenance --access public
