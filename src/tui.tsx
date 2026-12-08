@@ -34,9 +34,17 @@ export default Plugin.define({
       if (visible()) setTick((n) => (n + 1) % 1_000_000)
     }, TICK_MS)
 
+    // Cuándo empezó a trabajar cada sesión, medido en este cliente. `time.busy` no
+    // sirve: es un acumulado que puede venir vacío justo mientras la sesión trabaja.
+    const startedAt = new Map<string, number>()
+
     const running = createMemo(() => {
       tick() // dependencia explícita: recalcula en cada fotograma
-      return context.data.session.list().filter((item) => context.data.session.status(item.id) === "running")
+      const list = context.data.session.list().filter((item) => context.data.session.status(item.id) === "running")
+      const live = new Set(list.map((item) => item.id))
+      for (const id of startedAt.keys()) if (!live.has(id)) startedAt.delete(id)
+      for (const item of list) if (!startedAt.has(item.id)) startedAt.set(item.id, Date.now())
+      return list
     })
 
     const frame = () => frames[tick() % frames.length]
@@ -61,7 +69,7 @@ export default Plugin.define({
         <Show when={visible() && session()}>
           <text fg={context.theme.text.base}>
             {frame()} {label()}
-            {elapsed(session()?.time.busy, Date.now(), seconds)}
+            {elapsed(startedAt.get(session()!.id), Date.now(), seconds)}
           </text>
         </Show>
       )
