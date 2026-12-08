@@ -7,6 +7,21 @@ const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "
 /** Cada cuánto avanza el spinner, en milisegundos. */
 const TICK_MS = 120
 
+/**
+ * El título va más lento que el spinner de dentro: cada repintado es una secuencia OSC
+ * que cruza la terminal entera y, a 8 por segundo, Windows Terminal parpadea en la barra
+ * de tareas.
+ */
+const TITLE_TICK_MS = 250
+
+/** Lo que pone OpenCode en el título cuando no hay sesión con nombre. */
+const TITLE_FALLBACK = "OpenCode"
+
+/** Mismo recorte que usa OpenCode para que el título no salte de ancho al añadir el spinner. */
+function shorten(title: string): string {
+  return title.length > 40 ? `${title.slice(0, 37)}…` : title
+}
+
 function elapsed(startedAt: number | undefined, now: number, seconds: boolean): string {
   if (!seconds) return ""
   const total = Math.max(0, Math.floor((now - (startedAt ?? now)) / 1000))
@@ -48,6 +63,52 @@ export default Plugin.define({
     })
 
     const frame = () => frames[tick() % frames.length]
+
+    // --- Título de la terminal: la pestaña de Windows Terminal, WezTerm o quien sea ---
+    // OpenCode ya escribe "OC | <sesión>" ahí. Esto le antepone el spinner mientras hay
+    // trabajo y devuelve el título limpio al acabar; el resto del tiempo no lo toca, para
+    // no pelearse con quien lo gestiona.
+    const titleEnabled = options.title !== false
+
+    /** El título tal y como lo pondría OpenCode ahora mismo, sin spinner. */
+    const plainTitle = (): string => {
+      const tabs = context.ui.tabs
+      const current = tabs.enabled() ? (tabs.list().find((tab) => tab.active) ?? tabs.list()[0]) : undefined
+      const title = current?.title ?? running()[0]?.title
+      return title ? `OC | ${shorten(title)}` : TITLE_FALLBACK
+    }
+
+    /** Sesiones trabajando en ESTA ventana: con pestañas, solo las suyas. */
+    const busyHere = (): number => {
+      const tabs = context.ui.tabs
+      return tabs.enabled() ? tabs.list().filter((tab) => tab.busy).length : running().length
+    }
+
+    let titleFrame = 0
+    let written: string | undefined
+    let touched = false
+
+    const writeTitle = (value: string) => {
+      if (value === written) return
+      written = value
+      context.renderer.setTerminalTitle(value)
+    }
+
+    const titleTimer = setInterval(() => {
+      if (!titleEnabled) return
+      const count = visible() ? busyHere() : 0
+      if (count === 0) {
+        // Solo se limpia si el spinner llegó a escribirse: así no pisamos a nadie.
+        if (touched) {
+          writeTitle(plainTitle())
+          touched = false
+        }
+        return
+      }
+      const spinner = frames[titleFrame++ % frames.length]
+      writeTitle(`${spinner} ${count > 1 ? `${count}× ` : ""}${plainTitle()}`)
+      touched = true
+    }, TITLE_TICK_MS)
 
     /** Spinner de una sesión (o del conjunto, cuando no se pasa sessionID). */
     const Indicator = (props: { sessionID?: string }) => {
@@ -119,6 +180,9 @@ export default Plugin.define({
 
     return () => {
       clearInterval(timer)
+      clearInterval(titleTimer)
+      // Al descargar el plugin, la pestaña se queda como la dejó OpenCode, sin spinner.
+      if (touched) context.renderer.setTerminalTitle(plainTitle())
       for (const dispose of disposers) dispose()
     }
   },

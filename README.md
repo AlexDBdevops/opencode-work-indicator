@@ -9,6 +9,13 @@ animado con el tiempo transcurrido, sin tener que volver a la sesión para compr
 
 ## Qué hace
 
+- **Pestaña de la terminal**: el spinner se cuela en el título, así que Windows Terminal, WezTerm o
+  el emulador que uses te dicen qué pestaña está trabajando sin entrar en ella.
+
+  ```
+  ⠹ OC | Migrar el despliegue a Cloudflare
+  ```
+
 - **Pie del prompt** (`prompt.footer.status`): spinner de la sesión activa mientras está en marcha.
 - **Portada** (`home.footer.status`): cuántas sesiones están trabajando ahora mismo.
 - **Barra lateral** (`sidebar.footer`): estado de esa sesión concreta.
@@ -67,6 +74,11 @@ Las opciones van en la entrada de `plugins`:
 | --------- | ---------- | ---------------------- | ------------------------------------------------------ |
 | `frames`  | `string[]` | `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` | Fotogramas de la animación, en orden.                  |
 | `seconds` | `boolean`  | `true`                 | Muestra el tiempo transcurrido desde que empezó el turno. |
+| `title`   | `boolean`  | `true`                 | Pone el spinner también en el título de la terminal.    |
+
+Si varias sesiones de la misma ventana trabajan a la vez, el título lo dice: `⠹ 3× OC | …`.
+Cuando no hay nada en marcha el plugin deja de escribir el título y lo devuelve tal como lo pone
+OpenCode, así que no se pelea con nadie por él.
 
 ## Indicadores en las pestañas
 
