@@ -110,6 +110,37 @@ export default Plugin.define({
       touched = true
     }, TITLE_TICK_MS)
 
+    // --- Botón de cerrar (✕) de las pestañas ---
+    // OpenCode no ofrece ningún ajuste para quitarlo, así que se busca el nodo en el árbol de
+    // la TUI y se oculta: un nodo oculto ni se pinta ni recibe clics. No es API pública; si
+    // una versión futura cambia la tira, no se encuentra nada y la ✕ vuelve a salir.
+    const hideClose = options.closeButton === false
+    const hidden = new Set<any>()
+
+    const isCloseButton = (node: any, siblings: any[]): boolean =>
+      node.zIndex === 2 &&
+      (node.plainText === "" || node.plainText === "✕") &&
+      siblings.some((item) => item !== node && "rename" in item && "backdrop" in item)
+
+    const hideCloseButtons = () => {
+      for (const node of hidden) if (node.isDestroyed) hidden.delete(node)
+      // En anchura y con tope: la tira está cerca de la raíz y el historial puede ser enorme.
+      const queue: any[] = [context.renderer.root]
+      for (let i = 0; i < queue.length && i < 3000; i++) {
+        const children: any[] = queue[i].getChildren?.() ?? []
+        if (children.length > 200) continue
+        for (const child of children) {
+          if (isCloseButton(child, children)) {
+            if (child.visible) child.visible = false
+            hidden.add(child)
+          } else queue.push(child)
+        }
+      }
+    }
+
+    const closeTimer = hideClose ? setInterval(hideCloseButtons, TITLE_TICK_MS) : undefined
+    if (hideClose) hideCloseButtons()
+
     /** Spinner de una sesión (o del conjunto, cuando no se pasa sessionID). */
     const Indicator = (props: { sessionID?: string }) => {
       const session = createMemo(() => {
@@ -181,6 +212,8 @@ export default Plugin.define({
     return () => {
       clearInterval(timer)
       clearInterval(titleTimer)
+      if (closeTimer) clearInterval(closeTimer)
+      for (const node of hidden) if (!node.isDestroyed) node.visible = true
       // Al descargar el plugin, la pestaña se queda como la dejó OpenCode, sin spinner.
       if (touched) context.renderer.setTerminalTitle(plainTitle())
       for (const dispose of disposers) dispose()

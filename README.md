@@ -75,6 +75,7 @@ Las opciones van en la entrada de `plugins`:
 | `frames`  | `string[]` | `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` | Fotogramas de la animación, en orden.                  |
 | `seconds` | `boolean`  | `true`                 | Muestra el tiempo transcurrido desde que empezó el turno. |
 | `title`   | `boolean`  | `true`                 | Pone el spinner también en el título de la terminal.    |
+| `closeButton` | `boolean` | `true` | `false` hides the ✕ on session tabs, so a stray click cannot close them. Middle click and `<leader>w` still close. |
 
 Si varias sesiones de la misma ventana trabajan a la vez, el título lo dice: `⠹ 3× OC | …`.
 Cuando no hay nada en marcha el plugin deja de escribir el título y lo devuelve tal como lo pone
