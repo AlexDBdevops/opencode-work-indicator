@@ -1,50 +1,65 @@
-# opencode-work-indicator
+# OpenCode Work Indicator
 
-Spinner de estado para la TUI de [OpenCode](https://opencode.ai): mientras un agente trabaja, ves un indicador
-animado con el tiempo transcurrido, sin tener que volver a la sesión para comprobarlo.
+An optional TUI companion for [OpenCode](https://opencode.ai) that shows how long
+an agent has been working, adds activity to the terminal title, and can notify
+you when a session finishes or fails.
 
-```
-⠹ trabajando · 1m 24s
-```
-
-## Qué hace
-
-- **Pestaña de la terminal**: el spinner se cuela en el título, así que Windows Terminal, WezTerm o
-  el emulador que uses te dicen qué pestaña está trabajando sin entrar en ella.
-
-  ```
-  ⠹ OC | Migrar el despliegue a Cloudflare
-  ```
-
-- **Pie del prompt** (`prompt.footer.status`): spinner de la sesión activa mientras está en marcha.
-- **Portada** (`home.footer.status`): cuántas sesiones están trabajando ahora mismo.
-- **Barra lateral** (`sidebar.footer`): estado de esa sesión concreta.
-- Comando `/trabajo` (y entrada en la paleta) para ocultarlo o mostrarlo.
-- Se detiene solo cuando no hay nada en marcha: no deja temporizadores girando.
-
-## Instalación
-
-### Como plugin local (sin publicar)
-
-```bash
-git clone https://github.com/AlexDBdevops/opencode-work-indicator.git ~/.config/opencode/plugins/work-indicator
+```text
+⠹ working · 1m 24s
+⠹ OC | Migrate the deployment to Cloudflare
 ```
 
-Y añádelo a `~/.config/opencode/cli.json`:
+## Features
+
+- Animated spinner and elapsed time in the prompt footer, home screen, and session sidebar.
+- Terminal title activity indicator, including the number of busy sessions.
+- Optional completion and failure notifications, with optional sounds. Notifications
+  are sent only while the terminal is blurred.
+- `/work-indicator` (also `/trabajo`) and the command palette toggle to hide or show
+  the inline indicator.
+- Optional experimental hiding of the session-tab close button.
+
+OpenCode already provides session tabs and status indicators. This plugin adds
+elapsed time and terminal-title visibility; it does not implement tab navigation.
+
+## Install
+
+### Local checkout
+
+```sh
+git clone https://github.com/AlexDBdevops/opencode-work-indicator.git \
+  ~/.config/opencode/plugins/work-indicator
+```
+
+Add the plugin to `~/.config/opencode/cli.json`:
 
 ```json
 {
-  "plugins": ["./plugins/work-indicator"]
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "plugins": [
+    {
+      "package": "./plugins/work-indicator",
+      "options": {
+        "notifications": {
+          "enabled": true,
+          "onSuccess": true,
+          "onFailure": true,
+          "includeChildSessions": false,
+          "sound": true,
+          "volume": 0.5
+        }
+      }
+    }
+  ]
 }
 ```
 
-OpenCode recarga la configuración en caliente: no hace falta reiniciar.
+OpenCode watches `cli.json` and reloads valid changes automatically.
 
-### Desde npm
+### npm
 
-```bash
-npm install -g opencode-work-indicator
-```
+The npm package is not published yet. Once available, add its package name to
+the `plugins` array in `~/.config/opencode/cli.json`:
 
 ```json
 {
@@ -52,38 +67,43 @@ npm install -g opencode-work-indicator
 }
 ```
 
-## Configuración
+## Configuration
 
-Las opciones van en la entrada de `plugins`:
+All options are optional:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `frames` | `string[]` | Braille spinner | Spinner frames, in order. |
+| `seconds` | `boolean` | `true` | Show elapsed time. |
+| `title` | `boolean` | `true` | Add the spinner to the terminal title while sessions are running. |
+| `closeButton` | `boolean` | `true` | Set to `false` to hide the session-tab ✕. This relies on private renderer internals and may break in a future OpenCode release. |
+| `notifications.enabled` | `boolean` | `false` | Enable completion/failure notifications. |
+| `notifications.onSuccess` | `boolean` | `true` | Notify when a session completes successfully. |
+| `notifications.onFailure` | `boolean` | `true` | Notify when a session fails. |
+| `notifications.includeChildSessions` | `boolean` | `false` | Also notify for child/subagent sessions. |
+| `notifications.sound` | `boolean` | `true` | Play the built-in `done` or `error` sound with the notification. |
+| `notifications.volume` | `number` | `0.5` | Sound volume from `0` to `1`. |
+
+Notifications use OpenCode's built-in attention API and are requested only
+when the terminal is blurred. The OS or OpenCode attention settings can still
+disable them.
+
+To customize the spinner:
 
 ```json
 {
-  "plugins": [
-    {
-      "package": "opencode-work-indicator",
-      "options": {
-        "frames": ["·", "✢", "✳", "✶", "✻", "✽"],
-        "seconds": true
-      }
-    }
-  ]
+  "package": "./plugins/work-indicator",
+  "options": {
+    "frames": ["·", "✢", "✳", "✶"],
+    "seconds": true,
+    "title": true
+  }
 }
 ```
 
-| Opción    | Tipo       | Por defecto            | Descripción                                            |
-| --------- | ---------- | ---------------------- | ------------------------------------------------------ |
-| `frames`  | `string[]` | `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` | Fotogramas de la animación, en orden.                  |
-| `seconds` | `boolean`  | `true`                 | Muestra el tiempo transcurrido desde que empezó el turno. |
-| `title`   | `boolean`  | `true`                 | Pone el spinner también en el título de la terminal.    |
-| `closeButton` | `boolean` | `true` | `false` hides the ✕ on session tabs, so a stray click cannot close them. Middle click and `<leader>w` still close. |
+## Session tab indicators
 
-Si varias sesiones de la misma ventana trabajan a la vez, el título lo dice: `⠹ 3× OC | …`.
-Cuando no hay nada en marcha el plugin deja de escribir el título y lo devuelve tal como lo pone
-OpenCode, así que no se pelea con nadie por él.
-
-## Indicadores en las pestañas
-
-La TUI ya sabe pintar el estado de cada sesión en la tira de pestañas. Para que salga el icono (y no el número):
+OpenCode can show session status directly in its tab strip:
 
 ```json
 {
@@ -95,19 +115,25 @@ La TUI ya sabe pintar el estado de cada sesión en la tira de pestañas. Para qu
 }
 ```
 
-Este plugin complementa eso: la pestaña te dice *cuál* trabaja y el pie te dice *cuánto lleva*.
+Use OpenCode's own keybindings for tab navigation. Work Indicator does not
+override them.
 
-## Compatibilidad
+## Compatibility
 
-- OpenCode 2.4 o superior (`@opencode/plugin` 2.4).
-- Solo parte TUI: no añade herramientas al servidor ni toca el modelo.
-- Si un slot desaparece en una versión futura, la contribución se degrada sin romper la TUI.
+- OpenCode 2.4 or newer.
+- TUI-only plugin; it does not add server tools or send session data elsewhere.
+- The close-button option is experimental because it uses private renderer internals.
 
-## Desarrollo
+## Development
 
-```bash
-npm install
+```sh
+npm ci
 npx tsc --noEmit
 ```
 
-Licencia MIT.
+MIT licensed.
+
+## Related project
+
+For model quota handling, provider failures, and automatic model fallback, see
+[OpenCode Mission Control](https://github.com/AlexDBdevops/opencode-mission-control).

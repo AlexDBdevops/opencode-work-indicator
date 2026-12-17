@@ -1,7 +1,7 @@
 {
   "name": "opencode-work-indicator",
   "version": "0.1.0",
-  "description": "Indicador de trabajo para la TUI de OpenCode: spinner animado con tiempo transcurrido mientras un agente trabaja.",
+  "description": "OpenCode TUI plugin for elapsed-time activity indicators and optional session completion notifications.",
   "type": "module",
   "exports": {
     "./tui": "./src/tui.tsx"
@@ -14,14 +14,28 @@
   "keywords": [
     "opencode",
     "opencode-plugin",
+    "opencode-tui-plugin",
     "tui",
-    "spinner"
+    "spinner",
+    "notifications",
+    "session"
   ],
   "license": "MIT",
   "author": "AlexDBdevops",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AlexDBdevops/opencode-work-indicator.git"
+  },
+  "homepage": "https://github.com/AlexDBdevops/opencode-work-indicator#readme",
+  "bugs": {
+    "url": "https://github.com/AlexDBdevops/opencode-work-indicator/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck"
   },
   "dependencies": {
     "@opencode/plugin": "^2.4.6"

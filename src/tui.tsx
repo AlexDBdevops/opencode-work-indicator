@@ -1,23 +1,21 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { createMemo, createSignal, Show } from "solid-js"
 
-/** Fotogramas del spinner. El primero se muestra al empezar, sin esperar al primer tick. */
+/** Spinner frames. The first frame appears immediately. */
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
-/** Cada cuánto avanza el spinner, en milisegundos. */
+/** Spinner frame interval, in milliseconds. */
 const TICK_MS = 120
 
 /**
- * El título va más lento que el spinner de dentro: cada repintado es una secuencia OSC
- * que cruza la terminal entera y, a 8 por segundo, Windows Terminal parpadea en la barra
- * de tareas.
+ * The title updates less often than the inline spinner to avoid flicker in terminal tabs.
  */
 const TITLE_TICK_MS = 250
 
-/** Lo que pone OpenCode en el título cuando no hay sesión con nombre. */
+/** OpenCode's title when there is no named session. */
 const TITLE_FALLBACK = "OpenCode"
 
-/** Mismo recorte que usa OpenCode para que el título no salte de ancho al añadir el spinner. */
+/** Match OpenCode's title truncation so adding the spinner does not shift its width. */
 function shorten(title: string): string {
   return title.length > 40 ? `${title.slice(0, 37)}…` : title
 }
@@ -33,13 +31,52 @@ function elapsed(startedAt: number | undefined, now: number, seconds: boolean): 
 export default Plugin.define({
   id: "work-indicator",
   setup(context) {
-    // Opciones desde cli.json: { "frames": ["·","✦"], "seconds": false }
+    // Options are passed through the plugin entry in cli.json.
     const options = context.options ?? {}
     const frames =
       Array.isArray(options.frames) && options.frames.length > 0
         ? (options.frames as unknown[]).map(String)
         : FRAMES
     const seconds = options.seconds !== false
+    const notificationOptions =
+      options.notifications && typeof options.notifications === "object" ? options.notifications : {}
+    const notificationsEnabled = notificationOptions.enabled === true
+    const notificationVolume =
+      typeof notificationOptions.volume === "number"
+        ? Math.max(0, Math.min(1, notificationOptions.volume))
+        : 0.5
+
+    const notify = (sessionID: string, outcome: "succeeded" | "failed") => {
+      if (!notificationsEnabled) return
+      if (outcome === "succeeded" && notificationOptions.onSuccess === false) return
+      if (outcome === "failed" && notificationOptions.onFailure === false) return
+      if (
+        notificationOptions.includeChildSessions !== true &&
+        context.data.session.root(sessionID) !== sessionID
+      ) {
+        return
+      }
+      const session = context.data.session.get(sessionID)
+      const title = session?.title || "OpenCode session"
+      void context.attention
+        .notify({
+          title: outcome === "succeeded" ? "Session completed" : "Session failed",
+          message: title,
+          notification: { when: "blurred" },
+          sound:
+            notificationOptions.sound === false
+              ? false
+              : { name: outcome === "succeeded" ? "done" : "error", volume: notificationVolume, when: "blurred" },
+        })
+        .catch((error) => console.error("[work-indicator] Notification failed", error))
+    }
+
+    const stopSucceeded = context.data.on("session.execution.succeeded", (event) => {
+      notify(event.data.sessionID, "succeeded")
+    })
+    const stopFailed = context.data.on("session.execution.failed", (event) => {
+      notify(event.data.sessionID, "failed")
+    })
 
     const [tick, setTick] = createSignal(0)
     const [visible, setVisible] = createSignal(true)
@@ -152,9 +189,9 @@ export default Plugin.define({
       const label = createMemo(() => {
         if (!props.sessionID) {
           const count = running().length
-          return count === 1 ? "1 sesión trabajando" : `${count} sesiones trabajando`
+          return count === 1 ? "1 session working" : `${count} sessions working`
         }
-        return "trabajando"
+        return "working"
       })
 
       return (
@@ -168,17 +205,17 @@ export default Plugin.define({
     }
 
     const disposers = [
-      // Al pie del prompt: el sitio donde miras mientras escribes.
+      // Prompt footer: visible while composing.
       context.ui.slot({
         append: "prompt.footer.status",
         render: (input) => <Indicator sessionID={input.sessionID} />,
       }),
-      // Portada: si hay trabajo en segundo plano, se ve desde la pantalla de inicio.
+      // Home screen: show background work at a glance.
       context.ui.slot({
         append: "home.footer.status",
         render: () => <Indicator />,
       }),
-      // Barra lateral de la sesión: el estado de esa sesión concreta.
+      // Session sidebar: status for that session.
       context.ui.slot({
         append: "sidebar.footer",
         render: (input) => <Indicator sessionID={input.sessionID} />,
@@ -191,16 +228,16 @@ export default Plugin.define({
       commands: [
         {
           id: "work-indicator.toggle",
-          title: "Indicador de trabajo: mostrar u ocultar",
-          description: "Activa o desactiva el spinner de sesiones en marcha",
-          group: "Indicador",
+          title: "Work indicator: toggle",
+          description: "Show or hide the running-session indicator",
+          group: "Work indicator",
           palette: true,
-          slash: { name: "trabajo" },
+          slash: { name: "work-indicator", aliases: ["trabajo"] },
           enabled: () => true,
           run: () => {
             setVisible((value) => !value)
             context.ui.toast.show({
-              message: visible() ? "Indicador de trabajo activado" : "Indicador de trabajo oculto",
+              message: visible() ? "Work indicator enabled" : "Work indicator hidden",
               variant: "info",
             })
           },
@@ -213,6 +250,8 @@ export default Plugin.define({
       clearInterval(timer)
       clearInterval(titleTimer)
       if (closeTimer) clearInterval(closeTimer)
+      stopSucceeded()
+      stopFailed()
       // OpenCode puede cerrar el renderer antes de invocar el cleanup del plugin.
       // Una excepción aquí abortaría el resto de la limpieza y dejaría recursos vivos.
       const cleanup = (fn: () => void) => {
