@@ -1,6 +1,6 @@
 {
   "name": "opencode-work-indicator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "OpenCode TUI plugin for elapsed-time activity indicators and optional session completion notifications.",
   "type": "module",
   "exports": {

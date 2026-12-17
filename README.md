@@ -67,6 +67,10 @@ the `plugins` array in `~/.config/opencode/cli.json`:
 }
 ```
 
+The first planned npm release is `0.2.0`. Publishing requires npm account
+access; the repository's release workflow also requires the `NPM_TOKEN`
+GitHub Actions secret.
+
 ## Configuration
 
 All options are optional:
