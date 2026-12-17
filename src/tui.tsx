@@ -213,10 +213,21 @@ export default Plugin.define({
       clearInterval(timer)
       clearInterval(titleTimer)
       if (closeTimer) clearInterval(closeTimer)
-      for (const node of hidden) if (!node.isDestroyed) node.visible = true
+      // OpenCode puede cerrar el renderer antes de invocar el cleanup del plugin.
+      // Una excepción aquí abortaría el resto de la limpieza y dejaría recursos vivos.
+      const cleanup = (fn: () => void) => {
+        try {
+          fn()
+        } catch {
+          // El propietario (renderer/session) ya se ha cerrado; no queda nada que liberar.
+        }
+      }
+      for (const node of hidden) cleanup(() => {
+        if (!node.isDestroyed) node.visible = true
+      })
       // Al descargar el plugin, la pestaña se queda como la dejó OpenCode, sin spinner.
-      if (touched) context.renderer.setTerminalTitle(plainTitle())
-      for (const dispose of disposers) dispose()
+      if (touched) cleanup(() => context.renderer.setTerminalTitle(plainTitle()))
+      for (const dispose of disposers) cleanup(dispose)
     }
   },
 })
