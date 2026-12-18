@@ -15,6 +15,27 @@ const TITLE_TICK_MS = 250
 /** OpenCode's title when there is no named session. */
 const TITLE_FALLBACK = "OpenCode"
 
+type TabAssignment = { group?: string; color?: string }
+type TabGroupsState = {
+  groups: Record<string, string>
+  tabs: Record<string, TabAssignment>
+}
+
+/** Preset colors accepted by OpenTUI's RGBA parser. */
+const TAB_COLORS = [
+  ["Red", "#e06c75"],
+  ["Orange", "#d19a66"],
+  ["Yellow", "#e5c07b"],
+  ["Green", "#98c379"],
+  ["Cyan", "#56b6c2"],
+  ["Blue", "#61afef"],
+  ["Purple", "#c678dd"],
+  ["Pink", "#ff79c6"],
+  ["Gray", "#8b949e"],
+] as const
+const CUSTOM_COLOR = "__custom__"
+const NO_COLOR = "__none__"
+
 /** Match OpenCode's title truncation so adding the spinner does not shift its width. */
 function shorten(title: string): string {
   return title.length > 40 ? `${title.slice(0, 37)}…` : title
@@ -100,6 +121,225 @@ export default Plugin.define({
     })
 
     const frame = () => frames[tick() % frames.length]
+
+    // --- Grupos y colores de pestañas (experimental) ---
+    // OpenCode no expone grupos ni color por pestaña en su API de plugins. Guardamos
+    // la asignación por sesión, reordenamos con ui.tabs.move y teñimos el título de
+    // cada pestaña recorriendo el árbol del renderer; es frágil ante cambios de la TUI.
+    const [tabState, setTabState] = context.storage.store<TabGroupsState>("tab-groups", {
+      initial: { groups: {}, tabs: {} },
+    })
+
+    const activeSessionID = (): string | undefined => {
+      const tabs = context.ui.tabs
+      if (tabs.enabled()) {
+        const active = tabs.list().find((tab) => tab.active)?.sessionID
+        if (active) return active
+      }
+      const route = context.ui.router.current()
+      return route.type === "session" ? context.data.session.root(route.sessionID) : undefined
+    }
+
+    const pickColor = async (title: string): Promise<string | undefined> => {
+      const picked = await context.ui.dialog.select({
+        title,
+        options: [
+          ...TAB_COLORS.map(([name, value]) => ({ title: name, value })),
+          { title: "Custom hex…", value: CUSTOM_COLOR },
+          { title: "No color", value: NO_COLOR },
+        ],
+      })
+      if (picked === undefined) return undefined
+      if (picked === NO_COLOR) return ""
+      if (picked === CUSTOM_COLOR) {
+        const input = await context.ui.dialog.prompt({
+          title,
+          description: "Hex color, for example #e06c75",
+          placeholder: "#e06c75",
+        })
+        if (input === undefined) return undefined
+        const value = input.trim()
+        if (/^#[0-9a-f]{6}$/i.test(value) || /^#[0-9a-f]{3}$/i.test(value)) return value
+        context.ui.toast.show({ title: "Tabs", message: "Use a hex color like #e06c75", variant: "error" })
+        return undefined
+      }
+      return picked
+    }
+
+    const reorderGroupedTabs = () => {
+      const tabs = context.ui.tabs
+      if (!tabs.enabled()) return
+      const list = [...tabs.list()]
+      if (list.length < 2) return
+      const groupNames = Object.keys(tabState.groups)
+      const rankOf = (sessionID: string) => {
+        const group = tabState.tabs[sessionID]?.group
+        if (!group) return groupNames.length + 1
+        const index = groupNames.indexOf(group)
+        return index === -1 ? groupNames.length : index
+      }
+      const ordered = list
+        .map((tab, index) => ({ id: tab.sessionID, index, rank: rankOf(tab.sessionID) }))
+        .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      for (const [target, entry] of ordered.entries()) {
+        const current = tabs.list().findIndex((tab) => tab.sessionID === entry.id)
+        if (current !== -1 && current !== target) tabs.move(entry.id, target)
+      }
+    }
+
+    const isTitleNode = (node: any): boolean => node && "rename" in node && "backdrop" in node
+    const painted = new Map<any, any>()
+
+    const collectTitleNodes = (): any[] => {
+      const nodes: any[] = []
+      const queue: any[] = [context.renderer.root]
+      for (let i = 0; i < queue.length && i < 3000; i++) {
+        const children: any[] = queue[i].getChildren?.() ?? []
+        if (children.length > 200) continue
+        for (const child of children) {
+          if (child.isDestroyed) continue
+          if (isTitleNode(child)) nodes.push(child)
+          else queue.push(child)
+        }
+      }
+      return nodes
+    }
+
+    const tabTitleText = (node: any): string => {
+      const rename = node._rename
+      const full = rename && typeof rename.title === "string" ? rename.title : undefined
+      return (full ?? String(node.plainText ?? "")).replace(/…$/, "").trim()
+    }
+
+    const paintTabs = () => {
+      const list = context.ui.tabs.enabled() ? context.ui.tabs.list() : []
+      const nodes = collectTitleNodes()
+      const live = new Set(nodes)
+      for (const [node] of painted) if (!live.has(node) || node.isDestroyed) painted.delete(node)
+      const used = new Set<string>()
+      for (const node of nodes) {
+        const label = tabTitleText(node)
+        if (!label) continue
+        let tab = list.find((item) => !used.has(item.sessionID) && (item.title ?? "").trim() === label)
+        if (!tab) tab = list.find((item) => !used.has(item.sessionID) && (item.title ?? "").trim().startsWith(label))
+        if (!tab) {
+          tab = list.find(
+            (item) => !used.has(item.sessionID) && label.startsWith((item.title ?? "").trim().slice(0, label.length)),
+          )
+        }
+        if (!tab) continue
+        used.add(tab.sessionID)
+        const assignment = tabState.tabs[tab.sessionID]
+        const groupColor = assignment?.group ? tabState.groups[assignment.group] : undefined
+        const color = assignment?.color || groupColor || ""
+        if (color) {
+          if (!painted.has(node)) painted.set(node, node.fg)
+          node.fg = color
+        } else if (painted.has(node)) {
+          node.fg = painted.get(node)
+          painted.delete(node)
+        }
+      }
+    }
+    const paintTimer = setInterval(paintTabs, TITLE_TICK_MS)
+    paintTabs()
+
+    const assignGroup = async () => {
+      const sessionID = activeSessionID()
+      if (!sessionID) {
+        context.ui.toast.show({ title: "Tabs", message: "No active session", variant: "info" })
+        return
+      }
+      const names = Object.keys(tabState.groups)
+      const currentGroup = tabState.tabs[sessionID]?.group
+      const NEW_GROUP = "__new__"
+      const NO_GROUP = "__none__"
+      const picked = await context.ui.dialog.select({
+        title: "Tab group",
+        current: currentGroup ? `g:${currentGroup}` : undefined,
+        options: [
+          ...names.map((name) => ({
+            title: name,
+            value: `g:${name}`,
+            description: tabState.groups[name] || "no color",
+          })),
+          { title: "New group…", value: NEW_GROUP },
+          { title: "Remove from group", value: NO_GROUP },
+        ],
+      })
+      if (picked === undefined) return
+      let group: string | undefined
+      if (picked === NO_GROUP) group = undefined
+      else if (picked === NEW_GROUP) {
+        const name = (
+          await context.ui.dialog.prompt({
+            title: "New tab group",
+            description: "Group name",
+            placeholder: "e.g. backend",
+          })
+        )?.trim()
+        if (!name) return
+        group = name
+        if (!(name in tabState.groups)) {
+          const color = await pickColor(`Color for group "${name}"`)
+          if (color === undefined) return
+          await setTabState((draft) => {
+            draft.groups[name] = color
+          })
+        }
+      } else group = picked.slice(2)
+      await setTabState((draft) => {
+        const current = draft.tabs[sessionID] ?? {}
+        if (group) draft.tabs[sessionID] = { ...current, group }
+        else {
+          delete current.group
+          if (current.color) draft.tabs[sessionID] = current
+          else delete draft.tabs[sessionID]
+        }
+      })
+      reorderGroupedTabs()
+      paintTabs()
+    }
+
+    const assignTabColor = async () => {
+      const sessionID = activeSessionID()
+      if (!sessionID) {
+        context.ui.toast.show({ title: "Tabs", message: "No active session", variant: "info" })
+        return
+      }
+      const assignment = tabState.tabs[sessionID]
+      const group = assignment?.group
+      let target: "tab" | "group" = "tab"
+      if (group) {
+        const picked = await context.ui.dialog.select({
+          title: "Apply color to",
+          options: [
+            { title: "This tab", value: "tab", description: context.data.session.get(sessionID)?.title },
+            { title: `Group "${group}"`, value: "group", description: "Every tab in this group" },
+          ],
+        })
+        if (picked === undefined) return
+        target = picked as "tab" | "group"
+      }
+      const color = await pickColor(target === "group" ? `Color for group "${group}"` : "Tab color")
+      if (color === undefined) return
+      if (target === "group" && group) {
+        await setTabState((draft) => {
+          draft.groups[group] = color
+        })
+      } else {
+        await setTabState((draft) => {
+          const current = draft.tabs[sessionID] ?? {}
+          if (color) draft.tabs[sessionID] = { ...current, color }
+          else {
+            delete current.color
+            if (current.group) draft.tabs[sessionID] = current
+            else delete draft.tabs[sessionID]
+          }
+        })
+      }
+      paintTabs()
+    }
 
     // --- Título de la terminal: la pestaña de Windows Terminal, WezTerm o quien sea ---
     // OpenCode ya escribe "OC | <sesión>" ahí. Esto le antepone el spinner mientras hay
@@ -242,6 +482,26 @@ export default Plugin.define({
             })
           },
         },
+        {
+          id: "work-indicator.tab-group",
+          title: "Tabs: assign group",
+          description: "Put the active tab in a group and keep groups together",
+          group: "Tabs",
+          palette: true,
+          slash: { name: "tab-group", aliases: ["grupo"] },
+          enabled: () => true,
+          run: () => void assignGroup(),
+        },
+        {
+          id: "work-indicator.tab-color",
+          title: "Tabs: set color",
+          description: "Color the active tab or its group",
+          group: "Tabs",
+          palette: true,
+          slash: { name: "tab-color", aliases: ["color"] },
+          enabled: () => true,
+          run: () => void assignTabColor(),
+        },
       ],
       bindings: ["work-indicator.toggle"],
     }))
@@ -249,6 +509,7 @@ export default Plugin.define({
     return () => {
       clearInterval(timer)
       clearInterval(titleTimer)
+      clearInterval(paintTimer)
       if (closeTimer) clearInterval(closeTimer)
       stopSucceeded()
       stopFailed()
@@ -261,6 +522,10 @@ export default Plugin.define({
           // El propietario (renderer/session) ya se ha cerrado; no queda nada que liberar.
         }
       }
+      for (const [node, original] of painted) cleanup(() => {
+        if (!node.isDestroyed) node.fg = original
+      })
+      painted.clear()
       for (const node of hidden) cleanup(() => {
         if (!node.isDestroyed) node.visible = true
       })

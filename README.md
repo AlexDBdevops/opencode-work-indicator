@@ -67,7 +67,7 @@ the `plugins` array in `~/.config/opencode/cli.json`:
 }
 ```
 
-The first planned npm release is `0.2.0`. Publishing requires npm account
+The next planned npm release is `0.3.0`. Publishing requires npm account
 access; the repository's release workflow also requires the `NPM_TOKEN`
 GitHub Actions secret.
 
@@ -104,6 +104,22 @@ To customize the spinner:
   }
 }
 ```
+
+## Experimental tab groups and colors
+
+The plugin can keep related session tabs together and tint their titles:
+
+- `/tab-group` (alias `/grupo`) assigns the active tab to a named group, lets you
+  create groups, or removes it from a group. The plugin reorders open tabs so
+  groups stay contiguous.
+- `/tab-color` (alias `/color`) picks a preset or custom hex color for the active
+  tab, or for its whole group.
+- Assignments are stored in the plugin's local TUI storage, so they survive
+  reloads.
+
+This is experimental: OpenCode has no public tab group/color API yet, so the
+plugin uses renderer internals to tint tab titles. There are no collapsible
+group headers, and a future OpenCode update may break or ignore the tinting.
 
 ## Session tab indicators
 
