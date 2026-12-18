@@ -11,7 +11,9 @@ you when a session finishes or fails.
 
 ## Features
 
-- Animated spinner and elapsed time in the prompt footer, home screen, and session sidebar.
+- Animated spinner and elapsed time in the prompt footer and the home screen.
+- A **Status** section in the session sidebar: `working · 1m 24s` while it runs, then
+  `✓ done in 3m 07s · 2m ago` or `✗ failed after 40s`, and `idle` before the first run.
 - Terminal title activity indicator, including the number of busy sessions.
 - Optional completion and failure notifications, with optional sounds. Notifications
   are sent only while the terminal is blurred.
@@ -67,7 +69,7 @@ the `plugins` array in `~/.config/opencode/cli.json`:
 }
 ```
 
-The next planned npm release is `0.3.0`. Publishing requires npm account
+The next planned npm release is `0.3.1`. Publishing requires npm account
 access; the repository's release workflow also requires the `NPM_TOKEN`
 GitHub Actions secret.
 

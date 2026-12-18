@@ -41,6 +41,23 @@ function shorten(title: string): string {
   return title.length > 40 ? `${title.slice(0, 37)}…` : title
 }
 
+/** Duración corta: "42s", "3m 07s", "1h 05m". */
+function duration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  if (total < 60) return `${total}s`
+  const minutes = Math.floor(total / 60)
+  if (minutes < 60) return `${minutes}m ${String(total % 60).padStart(2, "0")}s`
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`
+}
+
+/** Hace cuánto: "just now", "4m ago", "2h ago". */
+function ago(ms: number): string {
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 1) return "just now"
+  if (minutes < 60) return `${minutes}m ago`
+  return `${Math.floor(minutes / 60)}h ago`
+}
+
 function elapsed(startedAt: number | undefined, now: number, seconds: boolean): string {
   if (!seconds) return ""
   const total = Math.max(0, Math.floor((now - (startedAt ?? now)) / 1000))
@@ -92,10 +109,27 @@ export default Plugin.define({
         .catch((error) => console.error("[work-indicator] Notification failed", error))
     }
 
+    // Última ejecución de cada sesión, para la sección Status de la barra lateral.
+    // `took` lo pone el memo de `running` al ver que la sesión deja de trabajar; el
+    // resultado llega por evento, antes o después, así que cada lado completa su parte.
+    type LastRun = { outcome?: "succeeded" | "failed"; finishedAt: number; took?: number }
+    const lastRun = new Map<string, LastRun>()
+    const finish = (sessionID: string, outcome: "succeeded" | "failed") => {
+      const prev = lastRun.get(sessionID)
+      const started = startedAt.get(sessionID)
+      lastRun.set(sessionID, {
+        outcome,
+        finishedAt: Date.now(),
+        took: prev?.took ?? (started ? Date.now() - started : undefined),
+      })
+    }
+
     const stopSucceeded = context.data.on("session.execution.succeeded", (event) => {
+      finish(event.data.sessionID, "succeeded")
       notify(event.data.sessionID, "succeeded")
     })
     const stopFailed = context.data.on("session.execution.failed", (event) => {
+      finish(event.data.sessionID, "failed")
       notify(event.data.sessionID, "failed")
     })
 
@@ -115,8 +149,20 @@ export default Plugin.define({
       tick() // dependencia explícita: recalcula en cada fotograma
       const list = context.data.session.list().filter((item) => context.data.session.status(item.id) === "running")
       const live = new Set(list.map((item) => item.id))
-      for (const id of startedAt.keys()) if (!live.has(id)) startedAt.delete(id)
-      for (const item of list) if (!startedAt.has(item.id)) startedAt.set(item.id, Date.now())
+      for (const [id, started] of startedAt) {
+        if (live.has(id)) continue
+        const prev = lastRun.get(id)
+        // Si el evento ya llegó, solo se completa la duración; si no, queda pendiente de resultado.
+        if (!prev || prev.finishedAt < started) lastRun.set(id, { finishedAt: Date.now(), took: Date.now() - started })
+        else if (prev.took === undefined) prev.took = Date.now() - started
+        startedAt.delete(id)
+      }
+      for (const item of list) {
+        if (!startedAt.has(item.id)) {
+          startedAt.set(item.id, Date.now())
+          lastRun.delete(item.id)
+        }
+      }
       return list
     })
 
@@ -444,6 +490,36 @@ export default Plugin.define({
       )
     }
 
+    /** Sección "Status" de la barra lateral: trabajando, terminada, fallida o en reposo. */
+    const SidebarStatus = (props: { sessionID: string }) => {
+      const state = createMemo(() => {
+        const now = (tick(), Date.now())
+        if (running().some((item) => item.id === props.sessionID)) {
+          return { text: `${frame()} working${elapsed(startedAt.get(props.sessionID), now, seconds)}`, color: context.theme.text.base }
+        }
+        const last = lastRun.get(props.sessionID)
+        if (last?.outcome === "failed") {
+          const took = last.took !== undefined ? ` after ${duration(last.took)}` : ""
+          return { text: `✗ failed${took} · ${ago(now - last.finishedAt)}`, color: context.theme.text.feedback.error.base }
+        }
+        if (last) {
+          const took = last.took !== undefined ? ` in ${duration(last.took)}` : ""
+          return { text: `✓ done${took} · ${ago(now - last.finishedAt)}`, color: context.theme.text.feedback.success.base }
+        }
+        return { text: "idle", color: context.theme.text.muted }
+      })
+      return (
+        <Show when={visible()}>
+          <box flexDirection="column">
+            <text fg={context.theme.text.base}>
+              <b>Status</b>
+            </text>
+            <text fg={state().color}>{state().text}</text>
+          </box>
+        </Show>
+      )
+    }
+
     const disposers = [
       // Prompt footer: visible while composing.
       context.ui.slot({
@@ -455,10 +531,10 @@ export default Plugin.define({
         append: "home.footer.status",
         render: () => <Indicator />,
       }),
-      // Session sidebar: status for that session.
+      // Session sidebar: a "Status" section with what that session is doing or last did.
       context.ui.slot({
-        append: "sidebar.footer",
-        render: (input) => <Indicator sessionID={input.sessionID} />,
+        append: "sidebar.content",
+        render: (input) => <SidebarStatus sessionID={input.sessionID} />,
       }),
     ]
 
