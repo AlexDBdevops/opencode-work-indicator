@@ -167,6 +167,11 @@ export default Plugin.define({
     })
 
     const frame = () => frames[tick() % frames.length]
+    /** Reloj reactivo: leer tick() hace que el texto se recalcule en cada fotograma. */
+    const now = () => {
+      tick()
+      return Date.now()
+    }
 
     // --- Grupos y colores de pestañas (experimental) ---
     // OpenCode no expone grupos ni color por pestaña en su API de plugins. Guardamos
@@ -484,7 +489,7 @@ export default Plugin.define({
         <Show when={visible() && session()}>
           <text fg={context.theme.text.base}>
             {frame()} {label()}
-            {elapsed(startedAt.get(session()!.id), Date.now(), seconds)}
+            {elapsed(startedAt.get(session()!.id), now(), seconds)}
           </text>
         </Show>
       )
