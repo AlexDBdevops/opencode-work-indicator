@@ -69,7 +69,7 @@ the `plugins` array in `~/.config/opencode/cli.json`:
 }
 ```
 
-The next planned npm release is `0.3.1`. Publishing requires npm account
+The next planned npm release is `0.3.2`. Publishing requires npm account
 access; the repository's release workflow also requires the `NPM_TOKEN`
 GitHub Actions secret.
 
@@ -142,7 +142,7 @@ override them.
 
 ## Compatibility
 
-- OpenCode 2.4 or newer.
+- OpenCode 2.6 or newer.
 - TUI-only plugin; it does not add server tools or send session data elsewhere.
 - The close-button option is experimental because it uses private renderer internals.
 

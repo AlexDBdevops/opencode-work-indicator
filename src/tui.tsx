@@ -36,9 +36,33 @@ const TAB_COLORS = [
 const CUSTOM_COLOR = "__custom__"
 const NO_COLOR = "__none__"
 
+/** Quita caracteres de control: el título lo escribe el modelo y acaba en una secuencia OSC. */
+function plain(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+}
+
 /** Match OpenCode's title truncation so adding the spinner does not shift its width. */
 function shorten(title: string): string {
-  return title.length > 40 ? `${title.slice(0, 37)}…` : title
+  const clean = plain(title)
+  return clean.length > 40 ? `${clean.slice(0, 37)}…` : clean
+}
+
+/**
+ * Envuelve el tick de un temporizador que toca internals del renderer: un error no tumba la
+ * TUI ni inunda el log cada 250 ms; tras varios fallos seguidos la función se desactiva.
+ */
+function guarded(name: string, fn: () => void, maxFailures = 5): () => void {
+  let failures = 0
+  return () => {
+    if (failures >= maxFailures) return
+    try {
+      fn()
+      failures = 0
+    } catch (error) {
+      failures++
+      if (failures === maxFailures) console.error(`[work-indicator] ${name} disabled after repeated errors`, error)
+    }
+  }
 }
 
 /** Duración corta: "42s", "3m 07s", "1h 05m". */
@@ -95,7 +119,7 @@ export default Plugin.define({
         return
       }
       const session = context.data.session.get(sessionID)
-      const title = session?.title || "OpenCode session"
+      const title = plain(session?.title || "OpenCode session")
       void context.attention
         .notify({
           title: outcome === "succeeded" ? "Session completed" : "Session failed",
@@ -115,6 +139,8 @@ export default Plugin.define({
     type LastRun = { outcome?: "succeeded" | "failed"; finishedAt: number; took?: number }
     const lastRun = new Map<string, LastRun>()
     const finish = (sessionID: string, outcome: "succeeded" | "failed") => {
+      // Solo hace falta la última ejecución de las sesiones recientes: el mapa no crece sin límite.
+      if (lastRun.size > 500) lastRun.delete(lastRun.keys().next().value!)
       const prev = lastRun.get(sessionID)
       const started = startedAt.get(sessionID)
       lastRun.set(sessionID, {
@@ -263,6 +289,8 @@ export default Plugin.define({
     }
 
     const paintTabs = () => {
+      // Sin colores asignados ni nada pintado que restaurar no hace falta recorrer el árbol.
+      if (painted.size === 0 && Object.keys(tabState.tabs).length === 0 && Object.keys(tabState.groups).length === 0) return
       const list = context.ui.tabs.enabled() ? context.ui.tabs.list() : []
       const nodes = collectTitleNodes()
       const live = new Set(nodes)
@@ -292,7 +320,7 @@ export default Plugin.define({
         }
       }
     }
-    const paintTimer = setInterval(paintTabs, TITLE_TICK_MS)
+    const paintTimer = setInterval(guarded("tab colors", paintTabs), TITLE_TICK_MS)
     paintTabs()
 
     const assignGroup = async () => {
@@ -422,7 +450,7 @@ export default Plugin.define({
       context.renderer.setTerminalTitle(value)
     }
 
-    const titleTimer = setInterval(() => {
+    const titleTimer = setInterval(guarded("terminal title", () => {
       if (!titleEnabled) return
       const count = visible() ? busyHere() : 0
       if (count === 0) {
@@ -436,7 +464,7 @@ export default Plugin.define({
       const spinner = frames[titleFrame++ % frames.length]
       writeTitle(`${spinner} ${count > 1 ? `${count}× ` : ""}${plainTitle()}`)
       touched = true
-    }, TITLE_TICK_MS)
+    }), TITLE_TICK_MS)
 
     // --- Botón de cerrar (✕) de las pestañas ---
     // OpenCode no ofrece ningún ajuste para quitarlo, así que se busca el nodo en el árbol de
@@ -466,7 +494,7 @@ export default Plugin.define({
       }
     }
 
-    const closeTimer = hideClose ? setInterval(hideCloseButtons, TITLE_TICK_MS) : undefined
+    const closeTimer = hideClose ? setInterval(guarded("close button", hideCloseButtons), TITLE_TICK_MS) : undefined
     if (hideClose) hideCloseButtons()
 
     /** Spinner de una sesión (o del conjunto, cuando no se pasa sessionID). */

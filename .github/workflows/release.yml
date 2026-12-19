@@ -4,7 +4,7 @@ name: release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
+# id-token: la procedencia (--provenance) la firma GitHub con OIDC
 permissions: { contents: read, id-token: write }
 jobs:
   publish:
@@ -14,8 +14,12 @@ jobs:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, registry-url: "https://registry.npmjs.org", package-manager-cache: false }
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        # Sin scripts de instalación: este job recibe el token de npm
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Typecheck
         run: npx tsc --noEmit
       - name: Check npm credentials
@@ -30,7 +34,6 @@ jobs:
           fi
       - name: Publish
         if: steps.npm.outputs.ready == 'true'
+        # setup-node ya deja el .npmrc apuntando a NODE_AUTH_TOKEN: el token no se escribe en disco
         env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
-        run: |
-          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
-          npm publish --provenance --access public
+        run: npm publish --provenance --access public --ignore-scripts

@@ -2,3 +2,5 @@ node_modules/
 *.log
 *.tgz
 .DS_Store
+# Notas de trabajo locales: no se publican
+HANDOFF.md
